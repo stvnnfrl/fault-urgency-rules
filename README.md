@@ -1,6 +1,6 @@
-# Urgency Model
+# Urgency Model & Service Slot Booking
 
-`urgency_model.py` defines a Pydantic (v2) model, `UrgencyRecord`, for classifying vehicle alert messages.
+`urgency_model.py` defines a Pydantic (v2) model, `UrgencyRecord`, for classifying vehicle alert messages, `classify.py` classifies incoming fault batches using OpenRouter, and `book.py` schedules classified faults into available service slots and generates a validation report.
 
 ## Fields
 
@@ -39,18 +39,20 @@ UrgencyRecord(message_id="m2", vehicle_alert_code="EPAS_a191",
               urgency_tag="soon", fix_path="inspect_within_2_weeks")  # rejected: safety_urgent needs stop_driving_same_day_inspection
 ```
 
-## Classifying messages with OpenRouter
-
-`classify.py` reads the input CSV, sends each message to a free OpenRouter model with `SAFETY_OVERRIDE_PROMPT` in the instructions, validates every answer with `UrgencyRecord`, and writes `data/classified_messages.csv` (`message_id, urgency_tag, fix_path`, sorted by message text).
+## Project structure
 
 ```text
 fault-urgency-rules/
 ├── data/
-│   ├── tesla_fault_messages_overnight_2026-11-16.csv
+│   ├── Overnight Fault Message Batch (16 November 2026).csv
+│   ├── Open Service Slots, Week of 16-21 November 2026.csv
 │   ├── classified_messages.csv
-│   └── classify_errors.csv   # only if some messages fail
+│   ├── classify_errors.csv   # only if some messages fail classification
+│   ├── slot_results.csv
+│   └── validation_report.md
 ├── urgency_model.py
 ├── classify.py
+├── book.py
 ├── .env            # your key, not committed
 ├── .env.example
 ├── .gitignore
@@ -64,10 +66,23 @@ fault-urgency-rules/
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then put your OpenRouter key in .env
+```
+
+Requires Python 3.10+.
+
+## Classifying messages with OpenRouter
+
+`classify.py` reads the input CSV, sends each message to a free OpenRouter model with `SAFETY_OVERRIDE_PROMPT` in the instructions, validates every answer with `UrgencyRecord`, and writes `data/classified_messages.csv` (`message_id, urgency_tag, fix_path`, sorted by message text).
+
+```bash
 python classify.py
 ```
 
-Options: `--model <id>` (default `openrouter/free`), `--delay <seconds>`, `--limit N` for a quick test, `--input` / `--output` for other paths.
+Options: 
+- `--model <id>` (default `openrouter/free`)
+- `--delay <seconds>` (default `3.0`)
+- `--limit N` for a quick test
+- `--input` / `--output` for other paths
 
 ### Notes
 
@@ -76,4 +91,31 @@ Options: `--model <id>` (default `openrouter/free`), `--delay <seconds>`, `--lim
 - Free models are rate limited and daily request caps may stop a full run; just run it again later to continue.
 - Validation catches malformed answers, not wrong ones. A missed brake or steering symptom with code `NONE` still passes, so spot-check results against the hand-checked column.
 
-Requires Python 3.10+.
+## Booking service slots with OpenRouter
+
+`book.py` schedules classified faults into free service slots using `openrouter/free` and generates a safety-tag validation report.
+
+```bash
+python book.py
+python book.py --delay 5
+python book.py --slots "data/your_slots_file.csv"
+```
+
+Options:
+- `--classified <path>` (default `data/classified.csv`)
+- `--messages <path>` (default `data/Overnight Fault Message Batch (16 November 2026).csv`)
+- `--slots <path>` (default `data/Open Service Slots, Week of 16-21 November 2026.csv`)
+- `--results <path>` (default `data/slot_results.csv`)
+- `--report <path>` (default `data/validation_report.md`)
+- `--delay <seconds>` (default `3.0`)
+
+### Booking rules & behavior
+
+- **Priority order:** Messages are processed by urgency (`safety_urgent`, then `soon`, then `routine`), preserving input order within each tier.
+- **Slot matching:**
+  - `safety_urgent` faults are restricted to `service_center_bay` slots on the earliest available day.
+  - Soft/software issues (alert codes starting with `UI_` or subjects/messages mentioning keywords like `screen`, `app`, `software`, `update`, `reboot`, `phone key`, `login`, `camera`, `connectivity`, `bluetooth`, `navigation`, `question`, `account`, or `subscription`) are routed to `remote` or `callback` slots.
+  - All other faults are routed to `service_center_bay` slots.
+- **Single-attempt API & fallback:** Makes one `temperature=0` OpenRouter request per unbooked message (up to 8 candidate slots). If the request fails or returns an invalid `slot_id`, it automatically falls back to the earliest eligible slot. If no eligible slot remains, the message is recorded as `no_slot_available`.
+- **Safe reruns & double-booking protection:** Writes `slot_results.csv` (`message_id, slot_id, status`) after every message and restores prior `booked` rows on startup so interrupted runs can resume without double-booking any `slot_id`.
+- **Validation report:** Compares `urgency_tag` against `hand_checked_safety_fault` in the batch CSV and writes a match/miss summary table to `data/validation_report.md`.

@@ -30,10 +30,13 @@ from urgency_model import (
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openrouter/free"  # router that picks a free model; override with --model or OPENROUTER_MODEL
-DEFAULT_INPUT = Path("data/Open Service Slots, Week of 16-21 November 2026.csv")
+
+DEFAULT_INPUT = Path("data/Overnight Fault Message Batch (16 November 2026).csv")
 DEFAULT_OUTPUT = Path("data/classified_messages.csv")
 ERRORS_CSV = Path("data/classify_errors.csv")
+
 OUTPUT_COLUMNS = ["message_id", "urgency_tag", "fix_path"]
+
 REQUIRED_INPUT_COLUMNS = {"message_id", "vehicle_alert_code", "message_subject", "message_text"}
 
 SYSTEM_PROMPT = f"""You triage vehicle fault messages for a service center.
@@ -57,7 +60,6 @@ Reply with ONLY a JSON object, no markdown and no explanation:
 
 
 def build_user_message(row: dict) -> str:
-    # Only these fields are sent. Hand-checked label columns are deliberately left out.
     return (
         f"Alert code: {row['vehicle_alert_code']}\n"
         f"Subject: {row['message_subject']}\n"
@@ -181,6 +183,7 @@ def main() -> int:
     try:
         for i, row in enumerate(todo, 1):
             mid = row["message_id"]
+
             try:
                 rec = classify_message(row, api_key, model)
                 results[mid] = {
@@ -189,10 +192,12 @@ def main() -> int:
                     "fix_path": rec.fix_path.value,
                 }
                 print(f"[{i}/{len(todo)}] {mid}: {rec.urgency_tag.value} / {rec.fix_path.value}")
-            except Exception as exc:  # keep going; report at the end
+                
+            except Exception as exc:
                 errors.append({"message_id": mid, "error": str(exc).replace("\n", " ")[:300]})
                 print(f"[{i}/{len(todo)}] {mid}: FAILED ({exc})", file=sys.stderr)
             time.sleep(args.delay)
+            
     finally:
         write_output(args.output, results, text_by_id)
 
