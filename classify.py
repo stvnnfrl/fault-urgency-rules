@@ -30,7 +30,7 @@ from urgency_model import (
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openrouter/free"  # router that picks a free model; override with --model or OPENROUTER_MODEL
-DEFAULT_INPUT = Path("data/tesla_fault_messages_overnight_2026-11-16.csv")
+DEFAULT_INPUT = Path("data/Open Service Slots, Week of 16-21 November 2026.csv")
 DEFAULT_OUTPUT = Path("data/classified_messages.csv")
 ERRORS_CSV = Path("data/classify_errors.csv")
 OUTPUT_COLUMNS = ["message_id", "urgency_tag", "fix_path"]
