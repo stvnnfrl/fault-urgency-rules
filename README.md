@@ -44,12 +44,17 @@ UrgencyRecord(message_id="m2", vehicle_alert_code="EPAS_a191",
 ```text
 fault-urgency-rules/
 ├── data/
-│   ├── Overnight Fault Message Batch (16 November 2026).csv
-│   ├── Open Service Slots, Week of 16-21 November 2026.csv
-│   ├── classified_messages.csv
-│   ├── classify_errors.csv   # only if some messages fail classification
-│   ├── slot_results.csv
-│   └── validation_report.md
+│   ├── default/ # standalone CLI inputs and outputs (classify.py / book.py)
+│   ├── acceptance/
+│   │   ├── results/
+│   │   └── Acceptance Test Messages for the Morning Queue Page.csv
+│   ├── overnight/
+│   │   ├── results/
+│   │   └── Overnight Fault Message Batch (16 November 2026).csv
+│   └── Open Service Slots, Week of 16-21 November 2026.csv
+├── docs/
+│   └── hidden_brakes.png
+├── app.py
 ├── urgency_model.py
 ├── classify.py
 ├── book.py
@@ -119,3 +124,24 @@ Options:
 - **Single-attempt API & fallback:** Makes one `temperature=0` OpenRouter request per unbooked message (up to 8 candidate slots). If the request fails or returns an invalid `slot_id`, it automatically falls back to the earliest eligible slot. If no eligible slot remains, the message is recorded as `no_slot_available`.
 - **Safe reruns & double-booking protection:** Writes `slot_results.csv` (`message_id, slot_id, status`) after every message and restores prior `booked` rows on startup so interrupted runs can resume without double-booking any `slot_id`.
 - **Validation report:** Compares `urgency_tag` against `hand_checked_safety_fault` in the batch CSV and writes a match/miss summary table to `data/validation_report.md`.
+
+## Morning fault queue web app (`app.py`)
+
+`app.py` provides a Streamlit interface for managing, classifying, and booking incoming fault batches and manually pasted messages.
+
+```bash
+streamlit run app.py
+```
+
+### Folder layout & inputs
+
+- `data/acceptance/*.csv` — acceptance test batches (slots booked here are isolated and do not consume live capacity).
+- `data/overnight/*.csv` — live morning fault batches (bookings deduct available `(slot_id, slot_date)` slots across overnight runs and `data/slot_results.csv`).
+- `data/*Slots*.csv` — open service slots file.
+- `data/<queue>/results/<csv_name>/` — per-batch output folder storing `input.csv`, `classified_messages.csv`, `slot_results.csv`, and (when applicable) `classify_errors.csv` and `pasted_messages.csv`.
+
+### Features & workflow
+
+- **Queue & file selection:** Choose `acceptance` or `overnight`, a message CSV, and a slots CSV from the sidebar, then click **Process queue** to run `classify.py` and `book.py`.
+- **Manual message intake:** Paste a fault message directly in the UI with automatic alert-code detection (prioritizing `SAFETY_CODES` if multiple codes appear) and service center selection. Submitting appends to `pasted_messages.csv` and immediately classifies and books the queue.
+- **Validation & safety checks:** Validates all classified rows through `UrgencyRecord` (leaving invalid rows as `UNCLASSIFIED` at the top of the table for manual review) and flags any booking scheduled earlier than the message's `received_at` timestamp.

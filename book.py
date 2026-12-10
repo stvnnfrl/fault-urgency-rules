@@ -25,7 +25,7 @@ from dotenv import load_dotenv
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 FREE_MODEL = "openrouter/free"
 
-DATA = Path("data")
+DATA = Path("data/default")
 DEFAULT_CLASSIFIED = DATA / "classified_messages.csv"
 DEFAULT_MESSAGES = DATA / "Overnight Fault Message Batch (16 November 2026).csv"
 DEFAULT_SLOTS = DATA / "Open Service Slots, Week of 16-21 November 2026.csv"
@@ -261,7 +261,6 @@ def load_previous_results(path: Path, slots: dict[str, dict]) -> dict[str, dict]
 
     with path.open(newline="", encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
-            # Also accept msg_id from the earlier version of this script.
             message_id = row.get("message_id") or row.get("msg_id") or ""
             slot_id = row.get("slot_id") or ""
             status = row.get("status", "")
@@ -391,7 +390,7 @@ def main() -> int:
     )
     print(f"Saved validation report: {args.report}")
 
-    # Preserve original order within each urgency group.
+    # preserve original order within each urgency group.
     priority = {SAFETY: 0, SOON: 1, ROUTINE: 2}
     ordered = sorted(
         enumerate(classified),
@@ -411,7 +410,7 @@ def main() -> int:
             message = {**original_by_id.get(message_id, {}), **row}
             candidates = eligible_slots(message, slots)
 
-            # One OpenRouter request for each new message, including messages
+            # one OpenRouter request for each new message, including messages
             # for which the eligible-slot list is empty.
             slot, how = choose_slot(message, candidates, api_key)
             total_calls += 1
@@ -442,7 +441,7 @@ def main() -> int:
                     f"{slot['slot_id']} [{how}]"
                 )
 
-            # Save after each message so completed bookings survive interruption.
+            # save after each message so completed bookings survive interruption.
             write_results(args.results, classified, results)
             if args.delay > 0:
                 time.sleep(args.delay)

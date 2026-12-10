@@ -17,7 +17,7 @@ class FixPath(str, Enum):
     NO_ACTION = "no_action"
 
 
-# Any message carrying one of these alert codes is safety_urgent.
+# any message carrying one of these alert codes is safety_urgent.
 SAFETY_CODES = [
     "ABS_w002",
     "BRK_w003",
@@ -41,21 +41,22 @@ SAFETY_OVERRIDE_PROMPT = (
 
 
 class UrgencyRecord(BaseModel):
-    # Enums reject any value outside the allowed choices; extra fields are rejected too.
+    # enums reject any value outside the allowed choices; extra fields are rejected too.
     model_config = ConfigDict(extra="forbid")
 
     message_id: str
     vehicle_alert_code: str
     urgency_tag: UrgencyTag
     fix_path: FixPath
+    reason: str = ""  # one line from the classifier; empty for older results
 
     @model_validator(mode="after")
     def enforce_safety_rules(self) -> "UrgencyRecord":
-        # Rule 1: a safety code always means safety_urgent (overrides the given tag).
+        # rule 1: a safety code always means safety_urgent (overrides the given tag).
         if self.vehicle_alert_code.strip() in SAFETY_CODES:
             self.urgency_tag = UrgencyTag.SAFETY_URGENT
 
-        # Rule 2: safety_urgent always requires the stop-driving fix path.
+        # rule 2: safety_urgent always requires the stop-driving fix path.
         if (
             self.urgency_tag is UrgencyTag.SAFETY_URGENT
             and self.fix_path is not FixPath.STOP_DRIVING_SAME_DAY_INSPECTION
